@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data — The Mathematics of Active Inference</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}]});"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,600;9..144,900&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<nav class="site"><div class="inner">
+  <span class="brand"><a href="index.html">∮ Active Inference · Math</a></span>
+  <a class="link" href="index.html">Overview</a>
+  <a class="link" href="glossary.html">Glossary</a>
+  <a class="link" href="examples.html">Examples</a>
+  <a class="link" href="data.html" aria-current="page">Data</a>
+</div></nav>
+
+<div class="page">
+
+<header class="mast">
+  <div class="kicker">part 03 · reading the output</div>
+  <h1>Reading the <em>Data</em></h1>
+  <p class="standfirst">A field guide to what the code returns: the shapes of A/B/C/D, what <code>qs</code> / <code>q_pi</code> / <code>neg_efe</code> mean, the structure of <code>info["tree"]</code>, and how to read the figures. Every shape below is from a live run.</p>
+  <div class="dateline">Shapes verified against <code>hidden_goal_demo.py</code> (N=6, horizon=4, 8 steps) and <code>viz_demo.ipynb</code> (4 positions, horizon=3, 5 steps), batch size 1.</div>
+</header>
+
+<!-- =========================================================== -->
+<section>
+  <div class="sechead"><div class="secnum">1</div><h2>The model tensors — A, B, C, D</h2></div>
+  <div class="fields"><span class="badge">linear algebra</span><span class="badge">probabilistic graphical models</span><span class="badge search">lookup: “tensor”, “stochastic matrix”, “axis / dimension ordering”</span></div>
+  <p>The generative model is four lists of arrays (one entry per factor/modality). The first axis is always the <em>outcome</em> of that distribution and sums to 1.</p>
+
+  <table>
+    <tr><th>array</th><th>indexing</th><th>hidden_goal shape</th><th>viz_demo shape</th><th>reads as</th></tr>
+    <tr><td><b>A</b> likelihood</td><td><code>A[m][obs, s₁, s₂…]</code></td><td>position_obs (6,6)<br>goal_obs (4,6,6)</td><td>position_obs (4,4)</td><td>\(P(o\mid s)\), column-normalized</td></tr>
+    <tr><td><b>B</b> transition</td><td><code>B[f][to, from, action]</code></td><td>position (6,6,3)<br>goal_loc (6,6,1)</td><td>position (4,4,2)</td><td>\(P(s'\mid s,u)\), one matrix per action</td></tr>
+    <tr><td><b>C</b> preference</td><td><code>C[m][obs]</code></td><td>position_obs (6,) zeros<br>goal_obs (4,) = [0,0,0,2.0]</td><td>position_obs (4,) = [0,1,0,0]</td><td>\(\ln\tilde P(o)\), log-preference</td></tr>
+    <tr><td><b>D</b> initial prior</td><td><code>D[f][s]</code></td><td>position one-hot p0<br>goal_loc uniform 1/6</td><td>position uniform 1/4<br><span style="color:var(--ink-soft)">(D never set)</span></td><td>\(P(s_1)\)</td></tr>
+  </table>
+
+  <p>The axis order to memorize is <strong>B[to, from, action]</strong> — the destination comes first. Advancing the world is <code>B[:, :, a] @ p</code>. A goal_obs entry like <code>A["goal_obs"][3, 5, 5] = 1</code> reads "outcome 3 (<span class="obs-w">goal_here</span>) is certain when at position 5 with goal at 5."</p>
+
+  <div class="addendum">
+    <p><span class="cmt">// they're just numpy/jax arrays; inspect them directly</span></p>
+    <p><code>model.A["goal_obs"].data.shape  # (4, 6, 6)</code></p>
+    <p><code>model.B["position"].data.shape  # (6, 6, 3) = [to, from, action]</code></p>
+    <p>Each is a probability table. Column-normalized = "for any fixed input state, the outputs are a valid distribution." Inside the JAX <code>Agent</code> the arrays also carry a leading <strong>batch</strong> axis (e.g. <code>(1,4,4)</code>) so many agents can run vmapped at once.</p>
+  </div>
+</section>
+
+<!-- =========================================================== -->
+<section>
+  <div class="sechead"><div class="secnum">2</div><h2><code>qs</code> — the beliefs</h2></div>
+  <div class="fields"><span class="badge">Bayesian statistics</span><span class="badge search">lookup: “belief state”, “marginal posterior”</span></div>
+  <p><code>qs</code> is the output of <code>infer_states</code> and the heart of everything: a <strong>list, one categorical per state factor</strong> (the <a href="glossary.html#meanfield">mean-field</a> marginals). In a rollout it's stored with a time axis:</p>
+  <div class="apibox"><b>info["qs"]</b> = [ factor0, factor1 ] &nbsp;&nbsp;each of shape <b>(batch, time, states)</b><br>hidden_goal: qs[0] = (1, 9, 6) position · qs[1] = (1, 9, 6) goal_loc &nbsp;&nbsp;<span style="color:var(--ink-soft)">(time = 8 steps + 1)</span></div>
+  <p>So <code>info["qs"][1][0]</code> is the goal belief over time — the (9, 6) array whose rows run <code>[0,0,0,.33,.33,.33] → [0,0,0,0,.5,.5] → … → [0,0,0,0,0,1.0]</code> (the uniform <code>[.167×6]</code> is the D <em>prior</em>, not a row of <code>qs</code>). The position belief <code>qs[0]</code> stays one-hot throughout, because A is the identity for position.</p>
+
+  <div class="addendum">
+    <p><span class="cmt">// qs is a list because the state is factorized — one vector per factor</span></p>
+    <p><code>qs = agent.infer_states(obs, prior)</code> &nbsp;<span class="cmt"># [ (…,6), (…,6) ]</span></p>
+    <p><code>goal_belief_t = info["qs"][1][0, t]   # length-6 prob vector</code></p>
+    <p>Reach for <code>argmax(qs[f])</code> for the MAP estimate, <code>entropy(qs[f])</code> for "how unsure." Watching <code>qs[1]</code> go from flat to spiked <em>is</em> the learning curve of this agent.</p>
+  </div>
+</section>
+
+<!-- =========================================================== -->
+<section>
+  <div class="sechead"><div class="secnum">3</div><h2><code>q_pi</code> &amp; <code>neg_efe</code> — the scores and the choice</h2></div>
+  <div class="fields"><span class="badge">decision theory</span><span class="badge">statistical mechanics</span><span class="badge search">lookup: “posterior over policies”, “softmax”</span></div>
+  <p><code>infer_policies</code> returns two arrays in lockstep:</p>
+  <div class="apibox"><b>q_pi, neg_efe = agent.infer_policies(qs)</b> &nbsp;<span style="color:var(--ink-soft)"># direct API — uses Agent gamma=10</span><br>neg_efe — raw score per policy, \(-G(\pi)\); <b>higher = better</b><br>q_pi&nbsp;&nbsp;&nbsp; — choice distribution = <code>softmax(gamma · neg_efe)</code><br>in a tree rollout: <b>info["qpi"]</b> (1, 9, 3) instead comes from <code>si_policy_search</code>'s own softmax (default <code>gamma=1</code>)</div>
+  <p><strong>Two precisions, don't conflate them:</strong> <code>agent.infer_policies</code> uses the Agent's <code>gamma=10</code>, but these demos plan with <code>si_policy_search</code>, whose softmax defaults to <code>gamma=1</code> — that is what sets <code>info["qpi"]</code>. And the <strong>sign convention</strong>: the literature minimizes \(G\), but pymdp surfaces <code>neg_efe = −G</code>, so a <em>larger</em> number is a <em>more attractive</em> option. The hidden_goal <code>q_pi</code> over (stay, left, right) goes <code>[.18,.18,.63] → [.15,.08,.77] → [.06,.03,.90]</code> as the goal is localized — increasing commitment to move_right. See <a href="examples.html">Examples §3</a> to invert these into score gaps.</p>
+
+  <div class="addendum">
+    <p><span class="cmt">// two parallel arrays: the scores, and softmax of the scores</span></p>
+    <p><code>q_pi, neg_efe = agent.infer_policies(qs)</code></p>
+    <p><code>best_policy = neg_efe.argmax()    # because neg_efe = -G</code></p>
+    <p>Treat <code>neg_efe</code> like logits and <code>q_pi</code> like the resulting probabilities. If you ever see the agent prefer a <em>lower</em> number, you've flipped the sign — it's negated EFE, not EFE.</p>
+  </div>
+</section>
+
+<!-- =========================================================== -->
+<section>
+  <div class="sechead"><div class="secnum">4</div><h2>The <code>info</code> dict from <code>rollout</code></h2></div>
+  <div class="fields"><span class="badge">software / data engineering</span><span class="badge search">lookup: “trajectory / rollout buffer”, “pytree”</span></div>
+  <p><code>rollout(agent, env, T, key, policy_search=…)</code> returns <code>(last, info)</code> — <em>last</em> is the final carry, <em>info</em> is the whole trajectory stacked along a time axis of length <code>T+1</code>.</p>
+  <table>
+    <tr><th>key</th><th>shape (hidden_goal)</th><th>meaning</th></tr>
+    <tr><td><code>qs</code></td><td>list: (1,9,6),(1,9,6)</td><td>beliefs per factor over time</td></tr>
+    <tr><td><code>qpi</code></td><td>(1,9,3)</td><td>policy posterior over time</td></tr>
+    <tr><td><code>action</code></td><td>(1,9,2)</td><td>action taken — one column per control factor (move, null)</td></tr>
+    <tr><td><code>observation</code></td><td>list per modality</td><td>what was sensed each step</td></tr>
+    <tr><td><code>empirical_prior</code></td><td>list per factor</td><td>the <a href="glossary.html#predict">predicted prior</a> \(\sum_{s'}B\,q(s')\) carried into each step's Bayes update</td></tr>
+    <tr><td><code>env_state</code></td><td>pytree</td><td>the environment's true hidden state (the answer key)</td></tr>
+    <tr><td><code>tree</code></td><td>see §5</td><td>the full sophisticated-inference plan tree</td></tr>
+  </table>
+
+  <div class="note"><strong>Gotcha — order matters.</strong> It's <code>last, info = rollout(...)</code>. The model-construction tutorial notebook unpacks it backwards (<code>info, last = …</code>), which silently swaps the two. If <code>info["qs"]</code> throws or looks wrong, check the unpacking order first.</div>
+
+  <div class="addendum">
+    <p><span class="cmt">// info is a pytree of stacked arrays; slice by [batch, time]</span></p>
+    <p><code>last, info = rollout(agent, env, 8, key, policy_search=si_policy_search(horizon=4))</code></p>
+    <p><code>info["action"][0, :, 0]   # the move taken each step, e.g. [2,2,2,2,2,0,0,0,0]</code></p>
+    <p>Think of <code>info</code> as a columnar log table: every quantity recorded once per timestep, indexable as <code>[agent, t, …]</code>. <code>env_state</code> is the ground truth you can compare beliefs against in analysis (the agent never sees it).</p>
+  </div>
+</section>
+
+<!-- =========================================================== -->
+<section id="tree">
+  <div class="sechead"><div class="secnum">5</div><h2><code>info["tree"]</code> — the plan tree</h2></div>
+  <div class="fields"><span class="badge">AI search</span><span class="badge">data structures</span><span class="badge search">lookup: “search tree”, “preallocated array tree”, “expectimax”</span></div>
+  <p>Sophisticated inference (<a href="glossary.html#si">glossary</a>) stores its search as a <strong>flat, pre-allocated array</strong> — not a pointer tree — so it stays JAX-friendly. Every node lives at a fixed index; edges are index references.</p>
+  <div class="apibox">tree.qs &nbsp;&nbsp;&nbsp;= list per factor, each (1, 9, <b>5000</b>, 1, 6) &nbsp;<span style="color:var(--ink-soft)"># belief at each node</span><br>tree.policy = (1, 9, 5000, 2) &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:var(--ink-soft)"># action stored at each node</span><br>tree.observation = (1, 9, 5000, 2)<br>node fields: <b>neg_efe</b>, <b>children_indices</b>, <b>children_probs</b></div>
+  <p><strong>5000</strong> is <code>max_nodes</code>, the capacity (a t=0 viz_demo tree used only ~29 of them). Unfilled slots have <code>neg_efe = 0</code> and child indices <code>−1</code>; a single reserved last node carries the <code>−prune_penalty = −512</code> sentinel that every <code>−1</code> reference points at. <code>children_probs</code> hold <code>q(π)</code> (the policy posterior) below an <span class="obs-w">observation</span> node — including the root — and predicted-observation probabilities <code>q(o)</code> below a <span class="policy-w">policy</span> node; both surface as the <code>P:</code> edge labels. Other knobs: <code>max_branching=10</code>, prune thresholds <code>policy_prune_threshold</code>/<code>observation_prune_threshold = 1/16</code>.</p>
+
+  <div class="addendum">
+    <p><span class="cmt">// a tree encoded as fixed-size arrays; follow indices, not pointers</span></p>
+    <p><code>tree = jtu.tree_map(lambda x: x[0, 0], info["tree"])  # agent 0, t=0</code></p>
+    <p><code>root.children_indices  # [1, 2, -1, -1, …]  (-1 = empty)</code></p>
+    <p><code>root.children_probs    # [.559, .441, 0, …]</code></p>
+    <p>Like a heap-in-an-array: node <code>i</code>'s kids are at the indices listed in <code>children_indices[i]</code>. Unfilled slots read <code>neg_efe=0</code> with <code>−1</code> children; the lone <code>−512</code> node is the reserved sentinel those <code>−1</code>s point at — ignore both when reading scores. <code>visualize_plan_tree</code> walks exactly this structure.</p>
+  </div>
+</section>
+
+<!-- =========================================================== -->
+<section>
+  <div class="sechead"><div class="secnum">6</div><h2>The figures</h2></div>
+  <div class="fields"><span class="badge">data visualization</span><span class="badge search">lookup: “heatmap”, “directed graph layout (graphviz dot)”</span></div>
+
+  <h3>Plan tree — <code>visualize_plan_tree(info, time_idx, model, max_depth, min_prob)</code></h3>
+  <p>The graphviz <code>dot</code> layout of <code>info["tree"]</code> at one timestep. <span class="policy-w">Purple nodes</span> are policies (an action), <span class="obs-w">orange nodes</span> are predicted observations; each node shows its <code>neg_efe</code>, edges show branch probability <code>P:</code>. Set <code>min_prob</code> lower to reveal pruned branches, <code>max_depth</code> higher to look further ahead. Compare <code>time_idx=0</code> (uncertain, bushy) with a later step (collapsed, confident).</p>
+
+  <h3>Belief heatmap — <code>visualize_beliefs(info, model)</code></h3>
+  <p>One row-strip per state factor, drawn with <code>imshow</code>/<code>gray_r</code>: the y-axis is the factor's states, the x-axis is time, darkness is probability. It's literally <code>info["qs"][f][0].T</code>. The goal_loc strip darkening from a smear into a single black cell is the belief collapsing to certainty.</p>
+
+  <div class="note"><strong>Heads-up:</strong> the library's <code>visualize_env</code> is currently bit-rotted (it expects <code>info["env"]</code>, but rollout returns <code>env_state</code>, and it needs an env <code>.render()</code> only the T-maze envs provide). The demos animate from <code>info["observation"]</code>/<code>info["action"]</code> directly instead.</p></div>
+
+  <div class="addendum">
+    <p><span class="cmt">// the heatmap is just the belief array, transposed, as an image</span></p>
+    <p><code>plt.imshow(info["qs"][f][0].T, cmap="gray_r", vmin=0, vmax=1)</code></p>
+    <p>Rows = states, columns = timesteps, pixel = P(state at t). The plan tree is a DAG render; everything else is matplotlib over the same arrays you can read yourself.</p>
+  </div>
+</section>
+
+<!-- =========================================================== -->
+<section>
+  <div class="sechead"><div class="secnum">7</div><h2>Decode this printout</h2></div>
+  <div class="fields"><span class="badge">putting it together</span></div>
+  <p>The actual table <code>hidden_goal_demo.py</code> prints, annotated. Every column is one of the arrays above.</p>
+
+  <div class="worked" data-label="LIVE OUTPUT — hidden_goal_demo.py">
+    <table style="font-family:var(--mono);font-size:13.5px">
+      <tr><th>t</th><th>position</th><th>sees</th><th>action</th><th>belief over goal_loc</th></tr>
+      <tr><td>0</td><td>p0</td><td class="obs-w">not_visible</td><td class="policy-w">move_right</td><td>[0, 0, 0, .33, .33, .33]</td></tr>
+      <tr><td>1</td><td>p1</td><td class="obs-w">not_visible</td><td class="policy-w">move_right</td><td>[0, 0, 0, 0, .50, .50]</td></tr>
+      <tr><td>2</td><td>p2</td><td class="obs-w">not_visible</td><td class="policy-w">move_right</td><td>[0, 0, 0, 0, 0, 1.00]</td></tr>
+      <tr><td>3</td><td>p3</td><td class="obs-w">goal_right</td><td class="policy-w">move_right</td><td>[0, 0, 0, 0, 0, 1.00]</td></tr>
+      <tr><td>4</td><td>p4</td><td class="obs-w">goal_right</td><td class="policy-w">move_right</td><td>[0, 0, 0, 0, 0, 1.00]</td></tr>
+      <tr><td>5</td><td>p5</td><td class="obs-w">goal_here</td><td class="policy-w">stay</td><td>[0, 0, 0, 0, 0, 1.00]</td></tr>
+      <tr><td>6–8</td><td>p5</td><td class="obs-w">goal_here</td><td class="policy-w">stay</td><td>[0, 0, 0, 0, 0, 1.00]</td></tr>
+    </table>
+    <p style="margin-bottom:0"><b>position</b> ← <code>argmax(info["qs"][0])</code> · <b>sees</b> ← <code>info["observation"][1][0,:,0]</code> (goal_obs is modality index 1) · <b>action</b> ← <code>info["action"][0,:,0]</code> (= <code>[2,2,2,2,2,0,0,0,0]</code>) · <b>belief</b> ← <code>info["qs"][1][0]</code>. Read top-to-bottom it's the entire thesis: the goal belief (last column) <strong>collapses by elimination before the goal is ever seen</strong> (t0→t2, all <span class="obs-w">not_visible</span>), the agent commits right the whole way, then parks once <code>C</code>'s preferred <span class="obs-w">goal_here</span> is satisfied.</p>
+  </div>
+
+  <div class="note">That's the loop end to end. Unsure what a term in here means? Jump back to the <a href="glossary.html">Glossary</a>; want the arithmetic behind a number? It's in <a href="examples.html">Examples</a>.</div>
+</section>
+
+<footer>
+  part 03 of 03 · reading the output · shapes from live runs (batch 1) · companion to viz_demo.ipynb &amp; hidden_goal_demo.py · KaTeX CDN required
+</footer>
+
+</div>
+</body>
+</html>

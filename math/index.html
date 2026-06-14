@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Mathematics of Active Inference — a field guide to these experiments</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}]});"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,600;9..144,900&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<nav class="site"><div class="inner">
+  <span class="brand"><a href="index.html">∮ Active Inference · Math</a></span>
+  <a class="link" href="index.html" aria-current="page">Overview</a>
+  <a class="link" href="glossary.html">Glossary</a>
+  <a class="link" href="examples.html">Examples</a>
+  <a class="link" href="data.html">Data</a>
+</div></nav>
+
+<div class="page">
+
+<header class="mast">
+  <div class="kicker">pymdp · the math behind viz_demo &amp; hidden_goal_demo</div>
+  <h1>The Mathematics of <em>Active Inference</em></h1>
+  <p class="standfirst">A field guide to the equations and the data inside these experiments. Read it as <strong>glossary → examples → data</strong>: define the terms, watch them compute on real numbers, then learn to read what the code actually prints.</p>
+
+  <div class="legend">
+    <span><i style="background:#6b5fa8"></i> purple — actions, policies, control</span>
+    <span><i style="background:#c97a2b"></i> orange — observations, likelihoods</span>
+    <span><i style="background:#3d6b5e"></i> green — beliefs, inference, code</span>
+  </div>
+  <div class="dateline">Every equation here is running in code you can execute. The worked numbers are cross-checkable against the printed rollouts and the plan-tree figures.</div>
+</header>
+
+<!-- ============================================================ -->
+<section>
+  <div class="sechead"><div class="secnum">A</div><h2>The two experiments this documents</h2></div>
+
+  <h3>1 · <code>viz_demo.ipynb</code> — a line-world that already knows everything</h3>
+  <p>Four cells. The agent has <em>perfect</em> proprioception and a <em>perfect</em> world model; it simply prefers to be at <span class="obs-w">center_left</span> and plans its way there. Nothing is hidden, so all the behavior comes from <strong>planning</strong> alone — the cleanest possible view of expected free energy and the plan tree.</p>
+  <div class="world" style="max-width:560px">
+    <div class="cell"><div class="agent"></div><small>left · start</small></div>
+    <div class="cell goalpref"><div class="star">★</div><small>center_left · goal</small></div>
+    <div class="cell"><small>center_right</small></div>
+    <div class="cell"><small>right</small></div>
+  </div>
+  <p class="world-caption">Actions: move_left / move_right. A = identity (sees its position exactly). C prefers center_left. The whole story is in how it chooses moves.</p>
+
+  <h3 style="margin-top:42px">2 · <code>hidden_goal_demo.py</code> — a goal it has to <em>find</em></h3>
+  <p>Six cells. The goal sits at p5 but the agent starts blind to its location, seeing only within 2 cells. Now there are <em>two</em> hidden-state factors and the agent must <strong>infer</strong> where the goal is (from the absence of sightings) before it can pursue it. This is where perception, uncertainty, and curiosity enter.</p>
+  <div class="world">
+    <div class="cell sight"><div class="agent"></div><small>p0 · agent</small></div>
+    <div class="cell sight"><small>p1</small></div>
+    <div class="cell sight"><small>p2 · sight ends</small></div>
+    <div class="cell"><small>p3</small></div>
+    <div class="cell"><small>p4</small></div>
+    <div class="cell"><div class="star">★</div><small>p5 · goal</small></div>
+  </div>
+  <p class="world-caption">The agent (purple) sees at most 2 cells away (shaded). The goal (★) is hidden; the agent's prior is "anywhere, 1/6 each."</p>
+
+  <p style="margin-top:34px">Between them, these two cover the whole active-inference loop: <span class="belief-w">perceive</span> (Bayes / variational inference) → <span class="policy-w">plan</span> (expected free energy) → <span class="policy-w">act</span> (softmax) → repeat. The simple world isolates planning; the hidden-goal world adds inference under uncertainty.</p>
+</section>
+
+<!-- ============================================================ -->
+<section>
+  <div class="sechead"><div class="secnum">B</div><h2>How this guide is organized</h2></div>
+  <p>Three pages, each section in the same shape: the <strong>math</strong> first (with the field of study tagged, so you can look up specifics), then an <span class="belief-w">// in programmer terms</span> addendum that restates it as data structures and code.</p>
+
+  <div class="cards">
+    <a class="card" href="glossary.html">
+      <div class="cardnum">01 · GLOSSARY</div>
+      <h3>The terms</h3>
+      <p>Every concept the experiments touch — POMDP, generative model, A/B/C/D, posterior, free energy, expected free energy, precision, sophisticated inference — defined precisely, tagged by field, with a programmer-terms restatement each.</p>
+    </a>
+    <a class="card" href="examples.html">
+      <div class="cardnum">02 · EXAMPLES</div>
+      <h3>The math, computed</h3>
+      <p>Worked numeric examples pulled straight from the runs: the Bayesian "seeing nothing" update, the 0.64-nat curiosity score, the softmax over policies, the tree backup. Each number is checkable against the figures.</p>
+    </a>
+    <a class="card" href="data.html">
+      <div class="cardnum">03 · DATA</div>
+      <h3>Reading the output</h3>
+      <p>A field guide to what the code prints: the shapes of A/B/C/D, what <code>qs</code> / <code>q_pi</code> / <code>neg_efe</code> mean, the structure of <code>info["tree"]</code>, and how to read the belief heatmaps and plan trees.</p>
+    </a>
+  </div>
+
+  <div class="note">New to this? Read straight through: Glossary → Examples → Data. Already fluent and just decoding an array you printed? Jump to Data and follow the cross-links back into the Glossary when a term is unfamiliar.</div>
+</section>
+
+<footer>
+  the math of pymdp · companion to viz_demo.ipynb and hidden_goal_demo.py · math rendering requires internet (KaTeX CDN) · color code: <span style="color:#6b5fa8">policy</span> / <span style="color:#c97a2b">observation</span> / <span style="color:#3d6b5e">belief</span>
+</footer>
+
+</div>
+</body>
+</html>

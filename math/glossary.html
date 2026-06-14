@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glossary — The Mathematics of Active Inference</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}]});"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,600;9..144,900&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<nav class="site"><div class="inner">
+  <span class="brand"><a href="index.html">∮ Active Inference · Math</a></span>
+  <a class="link" href="index.html">Overview</a>
+  <a class="link" href="glossary.html" aria-current="page">Glossary</a>
+  <a class="link" href="examples.html">Examples</a>
+  <a class="link" href="data.html">Data</a>
+</div></nav>
+
+<div class="page">
+
+<header class="mast">
+  <div class="kicker">part 01 · glossary</div>
+  <h1>The <em>Terms</em></h1>
+  <p class="standfirst">Every concept the two experiments touch, defined precisely and tagged with the field of study that owns it — so you can look up specifics. Each entry ends with an <span class="belief-w">// in programmer terms</span> restatement.</p>
+  <div class="dateline">Dashed badges marked “lookup:” are search terms, not claims — drop them into a search engine or textbook index.</div>
+</header>
+
+<!-- =========================== TOC =========================== -->
+<section style="margin-top:56px">
+  <ol class="toc">
+    <li><a href="#pomdp">POMDP</a></li>
+    <li><a href="#state">Hidden state &amp; state factor</a></li>
+    <li><a href="#observation">Observation &amp; modality</a></li>
+    <li><a href="#policy">Action, control &amp; policy</a></li>
+    <li><a href="#genmodel">Generative model</a></li>
+    <li><a href="#categorical">Categorical distribution</a></li>
+    <li><a href="#amatrix">Likelihood — the A matrix</a></li>
+    <li><a href="#bmatrix">Transition — the B matrix</a></li>
+    <li><a href="#cvector">Preferences — the C vector</a></li>
+    <li><a href="#dvector">Initial prior — the D vector</a></li>
+    <li><a href="#bayes">Bayes' theorem &amp; the posterior</a></li>
+    <li><a href="#predict">Prediction &amp; empirical prior</a></li>
+    <li><a href="#belief">Belief q(s)</a></li>
+    <li><a href="#surprise">Evidence, surprise &amp; entropy</a></li>
+    <li><a href="#vfe">Variational free energy</a></li>
+    <li><a href="#kl">KL divergence</a></li>
+    <li><a href="#meanfield">Mean-field &amp; fixed-point iteration</a></li>
+    <li><a href="#efe">Expected free energy</a></li>
+    <li><a href="#epistemic">Epistemic value / information gain</a></li>
+    <li><a href="#pragmatic">Pragmatic value / utility</a></li>
+    <li><a href="#precision">Precision γ &amp; softmax</a></li>
+    <li><a href="#qpi">Policy posterior q(π)</a></li>
+    <li><a href="#si">Sophisticated inference</a></li>
+    <li><a href="#fep">Free energy principle</a></li>
+  </ol>
+</section>
+
+<!-- =========================================================== -->
+<section>
+  <div class="sechead"><div class="secnum">I</div><h2>The problem setup</h2></div>
+
+  <div class="term" id="pomdp">
+    <div class="termhead"><span class="termname">POMDP</span><span class="symbol">(S, A, O, T, Z)</span><span class="aka">partially observable Markov decision process</span></div>
+    <div class="fields"><span class="badge">decision theory</span><span class="badge">operations research</span><span class="badge">stochastic control</span><span class="badge search">lookup: “POMDP”, Åström 1965, Kaelbling–Littman–Cassandra 1998</span></div>
+    <p>The formal skeleton of both experiments. At each time \(t\) there is a hidden state \(s_t\); the agent takes an action \(u_t\); the state evolves stochastically; the agent receives an observation \(o_t\) that <em>depends on but does not reveal</em> the state. "Partially observable" is the whole point — if you could see \(s_t\) directly it would be an ordinary MDP.</p>
+    <div class="addendum"><p>A struct with five fields: state space, action space, observation space, a transition function <code>T(s,a)→s'</code>, and an emission function <code>Z(s)→o</code>. <strong>"Hidden"</strong> just means your program never reads <code>s</code> directly — it only gets <code>o</code> and must reconstruct <code>s</code> from a stream of them. The hidden-goal demo is a POMDP; the viz_demo is the easy special case where <code>Z</code> is the identity, so <code>o == s</code>.</p></div>
+  </div>
+
+  <div class="term" id="state">
+    <div class="termhead"><span class="termname">Hidden state &amp; state factor</span><span class="symbol">\(s_t = (s^{(1)}_t,\dots)\)</span></div>
+    <div class="fields"><span class="badge">probabilistic graphical models</span><span class="badge search">lookup: “factored state space”, “factorial HMM”</span></div>
+    <p>The latent variable the agent reasons about. pymdp <strong>factorizes</strong> it into independent pieces. In the hidden-goal world \(s_t = (s^{\text{pos}}_t,\ s^{\text{goal}})\): position (controllable, known) and goal location (uncontrollable, static, unknown). Factorizing turns one giant table of size \(6\times 6\) into two small ones — and lets factors have different dynamics.</p>
+    <div class="addendum"><p>Instead of one variable with <code>6×6 = 36</code> possible values, you keep a <strong>tuple of smaller variables</strong> (<code>6</code> and <code>6</code>). Cheaper to store, and each can evolve by its own rule. "The agent doesn't know where the goal is" is not special-cased anywhere — it's literally just one factor whose belief vector hasn't collapsed to a single value yet.</p></div>
+  </div>
+
+  <div class="term" id="observation">
+    <div class="termhead"><span class="termname">Observation &amp; modality</span><span class="symbol">\(o_t = (o^{(1)}_t,\dots)\)</span></div>
+    <div class="fields"><span class="badge">signal detection theory</span><span class="badge search">lookup: “observation model”, “sensor model”, “emission distribution”</span></div>
+    <p>What the agent actually receives each step, also factorized — into <em>modalities</em> (think "senses"). The hidden-goal agent has two: <span class="obs-w">position_obs</span> (where am I) and <span class="obs-w">goal_obs</span> ∈ {not_visible, goal_left, goal_right, goal_here} (a direction-only, range-limited goal sense).</p>
+    <div class="addendum"><p>The return value of the environment's <code>step()</code> — but split into channels, one per "sense." Each modality is generated by its own <a href="#amatrix">A matrix</a>. A modality can be informative (<code>position_obs</code> pins down position) or barely informative (<code>goal_obs</code> says only "nothing in range").</p></div>
+  </div>
+
+  <div class="term" id="policy">
+    <div class="termhead"><span class="termname">Action, control &amp; policy</span><span class="symbol">\(u_t,\ \pi=(u_t,u_{t+1},\dots)\)</span></div>
+    <div class="fields"><span class="badge">control theory</span><span class="badge">reinforcement learning</span><span class="badge search">lookup: “control factor”, “policy (sequence of actions)”, “action selection”</span></div>
+    <p>A <strong>control</strong> is a knob the agent can turn; an <strong>action</strong> \(u_t\) is a setting of it; a <strong>policy</strong> \(\pi\) is a candidate <em>sequence</em> of actions into the future. Crucially in active inference a policy is evaluated by the future it predicts (see <a href="#efe">expected free energy</a>), not by a learned value table. Each controllable state factor is driven by a control: <code>movement</code> drives position; the static goal gets a dummy <code>null</code> control so the tensors keep a consistent shape.</p>
+    <div class="addendum"><p>A control = an <code>enum</code> of moves (<code>["move_left","move_right"]</code>). A policy = a <strong>list of those enums</strong>, a plan. Note: even an uncontrollable factor needs a placeholder control (<code>["noop"]</code>) or the transition tensor would be missing an axis — a shape requirement, not a modeling choice.</p></div>
+  </div>
+</section>
+
+<!-- =========================================================== -->
+<section>
+  <div class="sechead"><div class="secnum">II</div><h2>The generative model — A, B, C, D</h2></div>
+
+  <div class="term" id="genmodel">
+    <div class="termhead"><span class="termname">Generative model</span><span class="symbol">\(P(o_{1:T},s_{1:T}\mid\pi)\)</span></div>
+    <div class="fields"><span class="badge">probability theory</span><span class="badge">Bayesian networks</span><span class="badge search">lookup: “generative model”, “joint distribution”, “chain rule of probability”, Pearl 1988</span></div>
+    <p>The agent's entire theory of how its world produces data — one joint distribution over states and observations, given a policy. By the chain rule and the Markov assumptions it factors into exactly the four arrays pymdp stores:</p>
+    $$ P(o_{1:T},s_{1:T}\mid\pi)=\underbrace{P(s_1)}_{\mathbf D}\prod_{t=1}^{T}\underbrace{P(o_t\mid s_t)}_{\mathbf A}\prod_{t=2}^{T}\underbrace{P(s_t\mid s_{t-1},u^\pi_{t-1})}_{\mathbf B} $$
+    <p>"Generative" because you can run it <em>forward</em> to dream up observations; perception (next section) runs it <em>backward</em>.</p>
+    <div class="addendum"><p>A simulator of the world expressed as probability tables. <code>compile_model(model_description)</code> reads your dict of states/observations/controls and allocates the A/B/C/D tensors with the right shapes. <strong>The same object is used two ways</strong>: forward (sample futures while planning) and backward (infer the present from data). One model, both directions.</p></div>
+  </div>
+
+  <div class="term" id="categorical">
+    <div class="termhead"><span class="termname">Categorical distribution</span><span class="symbol">\(\mathrm{Cat}(\mathbf p)\)</span></div>
+    <div class="fields"><span class="badge">probability theory</span><span class="badge search">lookup: “categorical / multinoulli distribution”, “one-hot”, “probability simplex”</span></div>
+    <p>The only distribution in the whole system: a finite list of probabilities \(\mathbf p=(p_1,\dots,p_K)\) with \(p_k\ge 0\) and \(\sum_k p_k=1\). Every belief and every column of A/B is one of these. A <em>certain</em> categorical is one-hot (a single 1).</p>
+    <div class="addendum"><p>A <code>float</code> array that sums to 1 along one axis — a normalized histogram over <code>K</code> options. "The agent is sure it's at p0" = <code>[1,0,0,0,0,0]</code>; "no idea where the goal is" = <code>[1/6]*6</code>. Beliefs, priors, likelihood columns: all the same data type, just a vector on the simplex.</p></div>
+  </div>
+
+  <div class="term" id="amatrix">
+    <div class="termhead"><span class="termname">Likelihood — the A matrix</span><span class="symbol">\(\mathbf A=P(o\mid s)\)</span></div>
+    <div class="fields"><span class="badge">Bayesian statistics</span><span class="badge">signal detection</span><span class="badge search">lookup: “likelihood function”, “observation/emission matrix”, “confusion matrix”</span></div>
+    <p>How states cause observations. One tensor per modality; entry <code>A[o, s]</code> is the probability of seeing \(o\) given state \(s\), so <strong>each column sums to 1</strong>. In <code>viz_demo</code>, A is the identity — perfect perception. In <code>hidden_goal_demo</code>, <span class="obs-w">A<sup>goal</sup></span> has shape (4, 6, 6) and encodes the sight rule: <span class="obs-w">goal_here</span> iff goal = position, <span class="obs-w">goal_right</span> iff \(0<g-p\le 2\), else <span class="obs-w">not_visible</span> — limited vision written as conditional probabilities.</p>
+    <div class="addendum"><p>A lookup table <code>P_obs = A[:, state]</code>: "given I'm really in this state, here's the distribution over what I'll sense." Identity A → a perfect sensor (<code>o == s</code>). A blurry A (off-diagonal mass) → a noisy sensor. The "limited sight" mechanic is <strong>not a separate visibility system</strong> — it's just zeros and ones placed in this table.</p></div>
+  </div>
+
+  <div class="term" id="bmatrix">
+    <div class="termhead"><span class="termname">Transition — the B matrix</span><span class="symbol">\(\mathbf B=P(s'\mid s,u)\)</span></div>
+    <div class="fields"><span class="badge">Markov chains</span><span class="badge">control theory</span><span class="badge search">lookup: “transition matrix”, “controlled Markov chain”, “stochastic matrix”</span></div>
+    <p>How states evolve under actions — the world's physics. Axis order in pymdp is <code>B[to, from, action]</code>: a separate transition matrix per action, picking out a different "page" of the tensor. In the line-worlds, <code>B[:,:,move_right]</code> shifts position one cell right (edges saturate); the goal's B is the identity (it never moves).</p>
+    <div class="addendum"><p>A 3-D array indexed <code>B[next_state, current_state, action]</code>. To advance the world: <code>p_next = B[:, :, action] @ p_current</code> — a matrix-vector product. Choosing an action = <strong>choosing which slice of B to apply</strong>. An identity slice means "this factor is frozen." This is exactly a per-action Markov transition matrix.</p></div>
+  </div>
+
+  <div class="term" id="cvector">
+    <div class="termhead"><span class="termname">Preferences — the C vector</span><span class="symbol">\(\mathbf C=\ln\tilde P(o)\)</span></div>
+    <div class="fields"><span class="badge">utility theory</span><span class="badge">decision theory</span><span class="badge search">lookup: “utility function”, “log-preferences”, “goal-as-prior”</span></div>
+    <p>The goal, encoded not as a place but as <strong>preferred observations</strong>. C holds <em>log</em>-preferences over each modality's outcomes; the agent wants to make its predicted observations match C. Setting <code>C[center_left]=1.0</code> or <code>C[goal_here]=2.0</code> is the <em>entire</em> goal specification — there is no separate reward function or target-coordinate.</p>
+    <div class="addendum"><p>A reward vector in log-space, one weight per possible observation. Bigger number = more wanted. Because it's a log, it slots directly into the <a href="#pragmatic">utility term</a> as an additive bonus. "Goal-directed behavior" emerges from this vector alone — nowhere does the code contain "go to the goal."</p></div>
+  </div>
+
+  <div class="term" id="dvector">
+    <div class="termhead"><span class="termname">Initial prior — the D vector</span><span class="symbol">\(\mathbf D=P(s_1)\)</span></div>
+    <div class="fields"><span class="badge">Bayesian statistics</span><span class="badge search">lookup: “prior distribution”, “initial belief state”</span></div>
+    <p>Where the agent believes it begins, before any data. The hidden-goal demo's whole drama lives here: \(D^{\text{pos}}\) is one-hot at p0 (it knows where it stands) while \(D^{\text{goal}}\) is uniform \(1/6\) (pure ignorance). The <em>environment</em> is handed a deep-copied model whose \(D^{\text{goal}}\) is one-hot at the true cell — same physics, different knowledge.</p>
+    <div class="addendum"><p>The starting value of the belief array before the perception loop runs. <code>one_hot</code> = "I know this"; <code>uniform</code> = "I don't." The clean way to make an agent ignorant of something true: give the <strong>env</strong> the real <code>D</code> and the <strong>agent</strong> a flat <code>D</code> — two copies of the model that disagree only on the prior.</p></div>
+  </div>
+</section>
+
+<!-- =========================================================== -->
+<section>
+  <div class="sechead"><div class="secnum">III</div><h2>Perception — turning observations into beliefs</h2></div>
+
+  <div class="term" id="bayes">
+    <div class="termhead"><span class="termname">Bayes' theorem &amp; the posterior</span><span class="symbol">\(P(s\mid o)\)</span></div>
+    <div class="fields"><span class="badge">Bayesian statistics</span><span class="badge">inductive logic</span><span class="badge search">lookup: “Bayes' theorem”, “posterior”, “evidence of absence”, Jaynes (2003)</span></div>
+    <p>Perception = inverting the model. Given an observation, which states could have produced it?</p>
+    $$ \underbrace{P(s\mid o)}_{\text{posterior}}=\frac{\overbrace{P(o\mid s)}^{\text{A}}\ \overbrace{P(s)}^{\text{prior}}}{\underbrace{P(o)}_{\text{evidence}}} $$
+    <p>The striking case in the hidden-goal demo: seeing <span class="obs-w">not_visible</span> is real data. A zero in the likelihood <em>annihilates</em> hypotheses, so "seeing nothing" near you rules out the goal being near you — <strong>evidence of absence</strong>. Three silent steps and the agent is certain the goal is at p5 without ever having seen it.</p>
+    <div class="addendum"><p><code>posterior = normalize(likelihood * prior)</code> — one element-wise multiply and a divide. The "absence" trick is automatic: if <code>A[not_visible, p0, g]==0</code> for nearby <code>g</code>, those entries become <code>0</code> after the multiply and drop out. No special "I saw nothing" branch — it falls out of the arithmetic.</p></div>
+  </div>
+
+  <div class="term" id="predict">
+    <div class="termhead"><span class="termname">Prediction step &amp; empirical prior</span><span class="symbol">\(\hat q(s_t)=\sum_{s'}B\,q(s')\)</span></div>
+    <div class="fields"><span class="badge">Bayesian filtering</span><span class="badge search">lookup: “predict–update filter”, “Chapman–Kolmogorov equation”, “HMM forward algorithm”</span></div>
+    <p>Between timesteps the agent <em>predicts</em>: it pushes last step's posterior through the transition model \(B\) (under the action taken) to form the prior for the next observation. This predicted prior is <code>info["empirical_prior"]</code>, and it is the carry that makes multi-step <a href="#bayes">evidence-of-absence</a> compound. The goal belief <code>[0,0,0,.33,.33,.33]</code> after the t=0 update becomes the prior at t=1, which the next <span class="obs-w">not_visible</span> sharpens to <code>[…,.5,.5]</code> — and so on to certainty.</p>
+    <div class="addendum"><p><span class="cmt">// the "predict" half of a predict–update filter (Kalman / HMM forward step)</span></p><p><code>prior_next = B[:, :, action] @ posterior_now</code> &nbsp;<span class="cmt"># then Bayes-update with the new obs</span></p><p>For the static goal factor <code>B</code> is the identity, so its belief carries forward unchanged and is re-filtered by each sighting — which is exactly why elimination accumulates across steps instead of resetting.</p></div>
+  </div>
+
+  <div class="term" id="belief">
+    <div class="termhead"><span class="termname">Belief q(s)</span><span class="symbol">\(q(s)\approx P(s\mid o)\)</span></div>
+    <div class="fields"><span class="badge">variational inference</span><span class="badge search">lookup: “approximate posterior”, “belief state”, “recognition density”</span></div>
+    <p>The agent's <em>working</em> estimate of the hidden state — an approximation \(q(s)\) to the true posterior, one categorical per factor. In code this is <code>qs</code>, the output of <code>infer_states</code>. It's a list because of factorization: <code>qs[0]</code> = belief over position, <code>qs[1]</code> = belief over goal location.</p>
+    <div class="addendum"><p>The agent's current best-guess histogram(s) over the hidden variables — a <code>list</code> of probability vectors, one per state factor. Watching <code>qs[1]</code> sharpen from <code>[1/6]*6</code> toward a spike <em>is</em> the agent figuring out where the goal is. See <a href="data.html">Data</a> for the exact array shapes.</p></div>
+  </div>
+
+  <div class="term" id="surprise">
+    <div class="termhead"><span class="termname">Evidence, surprise &amp; entropy</span><span class="symbol">\(-\ln P(o),\ \ H[q]\)</span></div>
+    <div class="fields"><span class="badge">information theory</span><span class="badge search">lookup: “self-information / surprisal”, “Shannon entropy”, “marginal likelihood”</span></div>
+    <p><strong>Evidence</strong> \(P(o)=\sum_s P(o\mid s)P(s)\) is how well the model expected what it got. <strong>Surprise</strong> (surprisal) is \(-\ln P(o)\): high when an observation was unexpected. <strong>Entropy</strong> \(H[q]=-\sum_s q(s)\ln q(s)\) measures how spread-out a belief is — maximal for the uniform goal prior (\(\ln 6\) nats), zero once the belief is a spike. Active inference is, in one line, the drive to minimize surprise.</p>
+    <div class="addendum"><p>Entropy = how many bits/nats of "I don't know" are in a probability vector; <code>uniform → max</code>, <code>one-hot → 0</code>. Surprise = <code>-log(p_of_what_happened)</code> — the loss a next-token predictor pays. Reducing the goal belief's entropy is exactly what the curiosity term (<a href="#epistemic">below</a>) is paid to do.</p></div>
+  </div>
+
+  <div class="term" id="vfe">
+    <div class="termhead"><span class="termname">Variational free energy</span><span class="symbol">\(F[q]\)</span></div>
+    <div class="fields"><span class="badge">variational inference</span><span class="badge">statistical physics</span><span class="badge search">lookup: “variational Bayes”, “ELBO”, “Helmholtz free energy”</span></div>
+    <p>Exact Bayes needs the evidence \(P(o)\) — a sum over <em>every</em> joint state, explosive in general. So instead the agent proposes \(q(s)\) and minimizes:</p>
+    $$ F[q]=\mathbb E_{q}\big[\ln q(s)-\ln P(o,s)\big]=\underbrace{D_{KL}[q(s)\,\|\,P(s\mid o)]}_{\ge\,0}-\underbrace{\ln P(o)}_{\text{log evidence}} $$
+    <p>Because KL ≥ 0, \(F\) is an <strong>upper bound on surprise</strong> (in ML, the negative ELBO). Driving \(F\) down drives \(q\) toward the true posterior. The name is literal: it has the algebraic form of a Helmholtz free energy, energy − entropy. In pymdp this scalar is <code>info["vfe"]</code>.</p>
+    <div class="addendum"><p>The exact same loss as a VAE's: <strong>reconstruction + KL-to-prior</strong>, the negative ELBO. You can't compute the true posterior cheaply, so you optimize a tractable bound instead. "Minimizing free energy" = "maximizing the ELBO" = gradient-free fitting of the belief vector to the data.</p></div>
+  </div>
+
+  <div class="term" id="kl">
+    <div class="termhead"><span class="termname">KL divergence</span><span class="symbol">\(D_{KL}[q\,\|\,p]\)</span></div>
+    <div class="fields"><span class="badge">information theory</span><span class="badge search">lookup: “Kullback–Leibler divergence”, “relative entropy”</span></div>
+    <p>The basic "distance" between two distributions, \(D_{KL}[q\|p]=\sum_s q(s)\ln\frac{q(s)}{p(s)}\ge 0\), zero iff they're equal (not symmetric, so not a true metric). It is the glue of the whole framework: it measures inference error in \(F\), and information gain in \(G\).</p>
+    <div class="addendum"><p>"Extra nats you pay for coding data drawn from <code>q</code> using a code built for <code>p</code>." A non-negative mismatch score between two probability vectors, <code>0</code> when identical. Appears twice: belief-vs-truth (perception) and posterior-vs-prior (curiosity).</p></div>
+  </div>
+
+  <div class="term" id="meanfield">
+    <div class="termhead"><span class="termname">Mean-field &amp; fixed-point iteration</span><span class="symbol">\(q(s)=\prod_f q(s^{(f)})\)</span></div>
+    <div class="fields"><span class="badge">variational inference</span><span class="badge">statistical physics</span><span class="badge search">lookup: “mean-field approximation”, “coordinate ascent variational inference”, “fixed-point iteration”</span></div>
+    <p>To make \(q\) cheap, assume it <strong>factorizes</strong> across state factors — \(q(s)=q(s^{\text{pos}})\,q(s^{\text{goal}})\) — then update each factor while holding the others fixed, looping to convergence. pymdp's routine is <code>run_factorized_fpi</code> (fixed-point iteration) in <code>algos.py</code>. This factorization is exactly why <code>qs</code> is a list of marginals rather than one joint table.</p>
+    <div class="addendum"><p>Coordinate descent on the belief: optimize factor 0 holding factor 1 fixed, then swap, repeat until stable. The "mean-field" assumption is the modeling shortcut that buys you <code>list-of-small-vectors</code> instead of <code>one-huge-tensor</code>. <code>fpi</code> = the loop that iterates the update equation to its fixed point.</p></div>
+  </div>
+</section>
+
+<!-- =========================================================== -->
+<section>
+  <div class="sechead"><div class="secnum">IV</div><h2>Planning &amp; action</h2></div>
+
+  <div class="term" id="efe">
+    <div class="termhead"><span class="termname">Expected free energy</span><span class="symbol">\(G(\pi)\)</span><span class="aka">the planning objective</span></div>
+    <div class="fields"><span class="badge">information theory</span><span class="badge">decision theory</span><span class="badge search">lookup: “expected free energy”, “active inference planning”, Da Costa et al. 2020</span></div>
+    <p>Each candidate policy is scored by the free energy of the <em>future</em> it predicts. In pymdp's sign convention (higher is better — the <code>neg_efe</code> on the plan-tree nodes):</p>
+    $$ -G(\pi)=\underbrace{\mathbb E_{q(o\mid\pi)}\big[D_{KL}[q(s\mid o,\pi)\,\|\,q(s\mid\pi)]\big]}_{\text{epistemic: information gain}}+\underbrace{\mathbb E_{q(o\mid\pi)}[\ln\tilde P(o)]}_{\text{pragmatic: }\mathbb E[\mathbf C]} $$
+    <p>Two drives in one scalar. The explore/exploit dilemma <strong>dissolves into addition</strong>: a policy is good if it either reveals information or fulfills preferences (ideally both).</p>
+    <div class="addendum"><p>A scoring function over plans: <code>score(π) = expected_info_gain(π) + expected_reward(π)</code>. No learned Q-table, no training — it's computed on the fly by rolling the model forward. <strong>Sign gotcha:</strong> the literature minimizes <code>G</code>, but pymdp surfaces <code>neg_efe = -G</code>, so on the figures <em>bigger = more attractive</em>.</p></div>
+  </div>
+
+  <div class="term" id="epistemic">
+    <div class="termhead"><span class="termname">Epistemic value / information gain</span><span class="symbol">\(\mathbb E[D_{KL}]\)</span></div>
+    <div class="fields"><span class="badge">Bayesian experimental design</span><span class="badge">information theory</span><span class="badge search">lookup: “expected information gain”, “mutual information”, Lindley 1956</span></div>
+    <p>The curiosity term: how much would this policy change my beliefs? Formally the expected KL between posterior-after and belief-before — equivalently the expected reduction in entropy, equivalently the mutual information between the future observation and the hidden state. It is the centuries-old criterion of optimal <em>experiment</em> design: the agent treats moving as running an experiment on the world. This term alone drives the hidden-goal agent's first step toward the unknown.</p>
+    <div class="addendum"><p>"How many nats do I expect to <em>learn</em> if I run this action?" Computed by simulating each possible observation, doing the Bayes update, and averaging the belief change. It's an intrinsic-motivation/active-learning bonus — the same idea as query-by-information-gain or uncertainty sampling in ML. Toggle: <code>use_states_info_gain=False</code> makes a pure hedonist.</p></div>
+  </div>
+
+  <div class="term" id="pragmatic">
+    <div class="termhead"><span class="termname">Pragmatic value / utility</span><span class="symbol">\(\mathbb E[\mathbf C]\)</span></div>
+    <div class="fields"><span class="badge">utility theory</span><span class="badge search">lookup: “expected utility”, von Neumann–Morgenstern, “goal-directed behavior”</span></div>
+    <p>The goal-seeking term: the expected log-preference of the observations a policy would produce, \(\mathbb E_{q(o\mid\pi)}[\ln\tilde P(o)]\). It is classical expected utility, with the utilities given by <a href="#cvector">C</a>. Policies whose predicted observations land on preferred outcomes (reaching <span class="obs-w">center_left</span>, seeing <span class="obs-w">goal_here</span>) score high.</p>
+    <div class="addendum"><p><code>expected_reward = Σ P(o | π) · C[o]</code> — a dot product between predicted-observation probabilities and the reward vector. This is the term that makes the agent <em>want</em> things. Toggle: <code>use_utility=False</code> makes a pure scientist that explores forever and never cashes in.</p></div>
+  </div>
+
+  <div class="term" id="precision">
+    <div class="termhead"><span class="termname">Precision γ &amp; softmax</span><span class="symbol">\(q(\pi)=\sigma(-\gamma G)\)</span></div>
+    <div class="fields"><span class="badge">statistical mechanics</span><span class="badge">discrete choice (econometrics)</span><span class="badge search">lookup: “Boltzmann/Gibbs distribution”, “softmax temperature”, “multinomial logit”</span></div>
+    <p>Scores become a choice distribution through a softmax sharpened by precision \(\gamma\):</p>
+    $$ q(\pi)=\sigma(-\gamma G(\pi))=\frac{e^{-\gamma G(\pi)}}{\sum_{\pi'}e^{-\gamma G(\pi')}} $$
+    <p>This is the Boltzmann distribution with temperature \(1/\gamma\), and simultaneously the logit choice model. \(\gamma\to\infty\) → deterministic argmax; \(\gamma\to 0\) → uniform dithering. <strong>Mind which \(\gamma\):</strong> these tree-search demos run the planning softmax at <a href="#si">sophisticated inference</a>'s default \(\gamma=1\) (so the policy posterior stays genuinely soft); the Agent's <code>gamma=10</code> governs only <code>infer_policies</code>, the non-tree path these rollouts never take. The agents still act <em>decisively</em> because action selection defaults to deterministic argmax (worked through in <a href="examples.html">Examples §3</a>).</p>
+    <div class="addendum"><p>Plain <code>softmax(γ · scores)</code>. <code>γ</code> is inverse temperature: crank it up for greedy, drop it for exploratory. Identical maths to temperature sampling from an LLM. <strong>Two different γ live in pymdp:</strong> <code>si_policy_search</code> uses its own (default <code>1</code>) to set <code>info["qpi"]</code>; the <code>Agent(gamma=…)</code> value is read only by <code>infer_policies</code>. Decisive behavior here comes from <code>sample_action</code>'s default deterministic argmax, not from a peaked softmax.</p></div>
+  </div>
+
+  <div class="term" id="qpi">
+    <div class="termhead"><span class="termname">Policy posterior q(π)</span><span class="symbol">\(q(\pi)\)</span></div>
+    <div class="fields"><span class="badge">decision theory</span><span class="badge search">lookup: “posterior over policies”, “planning as inference”</span></div>
+    <p>The distribution over plans after scoring — the output <code>q_pi</code> of <code>infer_policies</code> (which also returns <code>neg_efe</code>, the per-policy scores). The chosen action is sampled from it by <code>sample_action</code>. The root-node probabilities you see on a plan tree (e.g. <span class="policy-w">move_right P:0.63</span>) <em>are</em> \(q(\pi)\).</p>
+    <div class="addendum"><p><code>q_pi, neg_efe = agent.infer_policies(qs)</code>: <code>neg_efe</code> is the raw score per policy, <code>q_pi = softmax(γ·neg_efe)</code> is the normalized "how much I favor each plan." Then <code>sample_action(q_pi)</code> draws one. "Planning as inference": choosing is just another posterior.</p></div>
+  </div>
+</section>
+
+<!-- =========================================================== -->
+<section>
+  <div class="sechead"><div class="secnum">V</div><h2>Search &amp; the big picture</h2></div>
+
+  <div class="term" id="si">
+    <div class="termhead"><span class="termname">Sophisticated inference</span><span class="symbol">\(-G^{\text{rec}}\)</span></div>
+    <div class="fields"><span class="badge">AI search</span><span class="badge">dynamic programming</span><span class="badge search">lookup: “expectimax”, “Monte Carlo tree search”, “Bellman equation”, Friston et al. 2021</span></div>
+    <p>Enumerating every length-\(H\) policy costs \(|U|^H\) — hopeless for long horizons. <code>si_policy_search(horizon=H)</code> instead grows a tree, alternating <span class="policy-w">action layers</span> and <span class="obs-w">predicted-observation layers</span>, weighting each branch by its probability and pruning branches below <code>policy_prune_threshold</code> / <code>observation_prune_threshold</code> (default \(1/16\)). Values back up by a <strong>precision-weighted softmax average</strong> over actions — a <em>soft</em> Bellman backup that approaches a hard max only as \(\gamma\to\infty\):</p>
+    $$ -G^{\text{rec}}(u\mid s)=-G(u\mid s)+\mathbb E_{q(o'\mid u)}\Big[\textstyle\sum_{u'} q(u'\mid s')\,\big(-G^{\text{rec}}(u'\mid s')\big)\Big],\qquad q(u'\mid s')=\sigma\big(\gamma\,(-G^{\text{rec}})\big) $$
+    <p>"Sophisticated" because the agent reasons about how its own <em>beliefs</em> will evolve — "if I see X I'll then know Y and would do Z" — branching on future observations, not just future states. This produces <code>info["tree"]</code>, the object the plan-tree figures visualize. (The tree runs at its own default precision \(\gamma=1\), independent of the Agent's <code>gamma</code> — see <a href="#precision">precision</a>.)</p>
+    <div class="addendum"><p>Expectimax over a game tree, but the "reward" is <a href="#efe">EFE</a> and the chance nodes are <em>predicted observations</em>. Crucially the backup is a <strong>soft</strong> max: action values are combined by <code>softmax(γ·EFE)</code> then averaged (a precision-weighted mixture), not a hard <code>argmax</code> — it becomes true expectimax only as <code>γ→∞</code>. Search pruning uses <code>policy_prune_threshold</code>/<code>observation_prune_threshold</code> (1/16); the separate <code>min_prob</code> in <a href="data.html#tree">Data</a> is only a <em>display</em> filter, not search pruning. The recursion is a soft Bellman backup.</p></div>
+  </div>
+
+  <div class="term" id="fep">
+    <div class="termhead"><span class="termname">Free energy principle / active inference</span></div>
+    <div class="fields"><span class="badge">theoretical neuroscience</span><span class="badge">cognitive science</span><span class="badge search">lookup: “free energy principle”, “active inference”, “predictive processing”, “self-evidencing” (Hohwy)</span></div>
+    <p>The unifying claim: perception, learning, and action are all <strong>minimization of (expected) free energy</strong> against one generative model. Perception changes beliefs to fit the world (<a href="#vfe">F</a>); action changes the world to fit the beliefs (<a href="#efe">G</a>); preferences are just predictions the agent refuses to give up. In these demos that single principle produces — with no dedicated code for any of them — evidence-of-absence reasoning, directed exploration, an emergent explore→exploit switch, and goal pursuit.</p>
+    <div class="addendum"><p>One objective function (<code>free energy</code>) wired to two actuators: <strong>update beliefs</strong> OR <strong>change inputs by acting</strong>. Both reduce the same number. It's an architectural stance — the "do everything by minimizing one loss" of computational neuroscience. "Self-evidencing": the agent acts to gather the evidence that it is the kind of thing it expects to be.</p></div>
+  </div>
+
+  <div class="note">Next: <a href="examples.html">Examples</a> computes several of these by hand on the real runs — the "seeing nothing" update, the 0.64-nat curiosity score, the policy softmax — each cross-checkable against the figures. Then <a href="data.html">Data</a> maps every term here onto the arrays the code prints.</div>
+</section>
+
+<footer>
+  part 01 of 03 · glossary · companion to viz_demo.ipynb &amp; hidden_goal_demo.py · KaTeX CDN required for equations
+</footer>
+
+</div>
+</body>
+</html>
