@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Examples — The Mathematics of Active Inference</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}]});"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,600;9..144,900&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<nav class="site"><div class="inner">
+  <span class="brand"><a href="index.html">∮ Active Inference · Math</a></span>
+  <a class="link" href="index.html">Overview</a>
+  <a class="link" href="glossary.html">Glossary</a>
+  <a class="link" href="examples.html" aria-current="page">Examples</a>
+  <a class="link" href="data.html">Data</a>
+</div></nav>
+
+<div class="page">
+
+<header class="mast">
+  <div class="kicker">part 02 · worked examples</div>
+  <h1>The Math, <em>Computed</em></h1>
+  <p class="standfirst">Four equations from the <a href="glossary.html">glossary</a>, run by hand on the actual experiments. Every number here is printed by the code or visible on a plan-tree figure — so you can check the arithmetic against the runs.</p>
+  <div class="dateline">Numbers verified against live runs. Note: these tree-search rollouts plan at sophisticated inference's precision \(\gamma=1\); the Agent's <code>gamma=10</code> governs only the non-tree <code>infer_policies</code> path, which these demos never call.</div>
+</header>
+
+<!-- =========================================================== -->
+<section>
+  <div class="sechead"><div class="secnum">1</div><h2>Perception by elimination</h2></div>
+  <div class="fields">
+    <span class="badge">Bayesian statistics</span><span class="badge">information theory</span>
+    <span class="badge search">lookup: “Bayes update”, “evidence of absence”, “belief revision”</span>
+  </div>
+  <p>The hidden-goal agent never sees the goal until it's adjacent — yet it becomes <em>certain</em> of the goal's location three steps early, purely from <span class="obs-w">not_visible</span>. Here is the arithmetic behind the belief vector the code prints.</p>
+
+  <div class="worked" data-label="WORKED EXAMPLE — hidden_goal_demo, t=0">
+    <p>Agent at p0, prior over the goal uniform: \(P(g)=\tfrac16\) for \(g\in\{p_0,\dots,p_5\}\). It observes <span class="obs-w">not_visible</span>. The likelihood is read straight from <code>A["goal_obs"][not_visible, p0, :]</code> — with sight radius 2, anything at p0/p1/p2 <em>would</em> have been seen, so:</p>
+    $$ P(\text{not\_visible}\mid p_0,g)=\begin{cases}0 & g\in\{p_0,p_1,p_2\}\\ 1 & g\in\{p_3,p_4,p_5\}\end{cases} $$
+    <p>Multiply prior × likelihood and renormalize:</p>
+    $$ q(g)\propto\big(\tfrac16\!\cdot\!0,\ \tfrac16\!\cdot\!0,\ \tfrac16\!\cdot\!0,\ \tfrac16\!\cdot\!1,\ \tfrac16\!\cdot\!1,\ \tfrac16\!\cdot\!1\big)=\big(0,0,0,\tfrac13,\tfrac13,\tfrac13\big) $$
+    <p style="margin-bottom:0">— exactly the <code>[0, 0, 0, .33, .33, .33]</code> printed at t=0. Stepping right to p1 then p2 repeats the elimination: <code>[0,0,0,0,.5,.5]</code> at t=1, then <code>[0,0,0,0,0,1.0]</code> at t=2. <strong>Certain of the goal at p5 while still standing on p2, three cells away.</strong> <span style="font-weight:400">(Each step's prior is the previous posterior carried forward — the <a href="glossary.html#predict">prediction step</a> — so the elimination compounds.)</span></p>
+  </div>
+
+  <div class="addendum">
+    <p><span class="cmt">// one Bayes step is one masked, renormalized multiply</span></p>
+    <p><code>like = A["goal_obs"][obs, pos, :]</code> &nbsp;<span class="cmt"># a length-6 vector of 0/1</span></p>
+    <p><code>post = like * prior; post /= post.sum()</code></p>
+    <p>The zeros in <code>like</code> act as a <strong>boolean mask</strong> that deletes hypotheses; the divide rescales the survivors. "Seeing nothing" carries information because <code>not_visible</code> still has a specific likelihood pattern — there is no separate code path for it.</p>
+  </div>
+</section>
+
+<!-- =========================================================== -->
+<section>
+  <div class="sechead"><div class="secnum">2</div><h2>The price of a peek — expected information gain</h2></div>
+  <div class="fields">
+    <span class="badge">Bayesian experimental design</span><span class="badge">information theory</span>
+    <span class="badge search">lookup: “expected information gain”, “entropy reduction”, Lindley 1956</span>
+  </div>
+  <p>Why does the agent's <em>first</em> move go right, toward cells it can't yet see anything in? Because moving right is the experiment that teaches it the most. We can compute the <a href="glossary.html#epistemic">epistemic value</a> of each opening move exactly (in nats).</p>
+
+  <div class="worked" data-label="WORKED EXAMPLE — hidden_goal_demo, t=0, goal prior {p3,p4,p5} each ⅓">
+    <p><span class="policy-w">stay</span> and <span class="policy-w">move_left</span> (blocked at the edge): the agent remains at p0, where the only possible sighting is <span class="obs-w">not_visible</span> — a foregone conclusion. Nothing is learned, nothing is preferred:</p>
+    $$ \text{info gain}=0,\quad \mathbb E[\mathbf C]=0\ \Rightarrow\ -G=\mathbf{0.00} $$
+    <p><span class="policy-w">move_right</span> (to p1, bringing p3 into sight): two outcomes are now possible.</p>
+    <ul>
+      <li>With prob \(\tfrac13\) the goal is at p3 → see <span class="obs-w">goal_right</span> → belief collapses to one cell. Gain = full prior entropy \(=\ln 3\).</li>
+      <li>With prob \(\tfrac23\) the goal is at p4/p5 → see <span class="obs-w">not_visible</span> → belief becomes \((\tfrac12,\tfrac12)\). Gain \(=\ln 3-\ln 2\).</li>
+    </ul>
+    $$ \mathbb E[\text{gain}]=\tfrac13\ln 3+\tfrac23(\ln 3-\ln 2)=\ln 3-\tfrac23\ln 2\approx 1.099-0.462=\mathbf{0.64\ \text{nats}} $$
+    <p style="margin-bottom:0">The utility term is still <strong>0</strong> (you can't stand on the goal in one step from p0), so this 0.64 is <em>pure curiosity</em>. The agent's opening move is taken entirely to learn — and indeed the printed actions are <code>move_right ×5</code>, then <code>stay</code>.</p>
+  </div>
+
+  <div class="addendum">
+    <p><span class="cmt">// info gain = expected drop in entropy of the goal belief</span></p>
+    <p><code>H = -Σ p·log p</code> &nbsp;<span class="cmt"># entropy of a belief vector</span></p>
+    <p><code>gain(a) = H(prior) - E_obs[ H(posterior_after_seeing_obs) ]</code></p>
+    <p>It's the active-learning / uncertainty-sampling score: simulate each observation an action could yield, Bayes-update, measure how much the histogram sharpens, average. The agent literally shops for the most informative experiment. Flip it off with <code>use_states_info_gain=False</code> and this whole drive vanishes.</p>
+  </div>
+</section>
+
+<!-- =========================================================== -->
+<section>
+  <div class="sechead"><div class="secnum">3</div><h2>Reading the choice — the policy softmax</h2></div>
+  <div class="fields">
+    <span class="badge">statistical mechanics</span><span class="badge">discrete choice theory</span>
+    <span class="badge search">lookup: “softmax”, “Boltzmann distribution”, “inverse temperature”</span>
+  </div>
+  <p>Scores \(-G\) become a distribution over actions via <a href="glossary.html#precision">precision-weighted softmax</a>. We can run it backwards: given the printed <code>q_pi</code> and the planning precision \(\gamma\), recover how much better the chosen action scored. <strong>The precision here is \(\gamma=1\)</strong> — these rollouts plan with <code>si_policy_search</code>, whose softmax defaults to \(\gamma=1\); the Agent's <code>gamma=10</code> is never consulted (it feeds only the non-tree <code>infer_policies</code>).</p>
+  $$ q(\pi)=\frac{e^{-\gamma G(\pi)}}{\sum_{\pi'}e^{-\gamma G(\pi')}}\quad\Longrightarrow\quad -G_i-(-G_j)=\frac{1}{\gamma}\ln\frac{q_i}{q_j}\ \stackrel{\gamma=1}{=}\ \ln\frac{q_i}{q_j} $$
+
+  <div class="worked" data-label="WORKED EXAMPLE — root q_pi, both demos (γ = 1)">
+    <p><strong>hidden_goal, t=0</strong> — printed <code>q_pi</code> over (stay, move_left, move_right) = <code>[.184, .184, .633]</code>. The implied score advantage of moving right over staying:</p>
+    $$ \Delta(-G)=\ln\tfrac{0.633}{0.184}=\ln(3.44)\approx \mathbf{1.24\ \text{nats}} $$
+    <p><strong>viz_demo, t=0</strong> — printed <code>q_pi</code> over (move_left, move_right) = <code>[.559, .441]</code>:</p>
+    $$ \Delta(-G)=\ln\tfrac{0.559}{0.441}\approx \mathbf{0.24\ \text{nats}} $$
+    <p style="margin-bottom:0">Three lessons. (a) These are <em>recursively backed-up</em> values (see <a href="glossary.html#si">sophisticated inference</a>), not the one-step 0.64 from §2 — staying merely <em>delays</em> a payoff the agent can still collect, so alternatives stay competitive. (b) Even a real ~1.2-nat advantage yields only 63% under a \(\gamma=1\) softmax: the policy posterior is <em>genuinely soft</em>, not peaked. (c) So why does the agent move right every single step? Because <code>sample_action</code> defaults to <strong>deterministic argmax</strong> — the decisiveness is in the selection rule, not a sharp distribution. (Raise the planning \(\gamma\) to 10 and <code>q_pi</code> would collapse to <code>[0,0,1]</code>.)</p>
+  </div>
+
+  <div class="addendum">
+    <p><span class="cmt">// q_pi is softmax(gamma * neg_efe) — but mind WHICH gamma</span></p>
+    <p><code>info["qpi"] = softmax(1.0 * neg_efe)</code> &nbsp;<span class="cmt"># si_policy_search default gamma=1</span></p>
+    <p><code>score_gap = log(q_i / q_j) / gamma   # gamma=1 here, so just log(q_i / q_j)</code></p>
+    <p>Same identity you'd use to read logits back out of LLM token probabilities. The <code>Agent(gamma=10)</code> would bite only if you called <code>agent.infer_policies</code> directly; the tree planner ignores it. Final move = <code>argmax(q_pi)</code> by default.</p>
+  </div>
+</section>
+
+<!-- =========================================================== -->
+<section>
+  <div class="sechead"><div class="secnum">4</div><h2>A fully-observed world is pure utility</h2></div>
+  <div class="fields">
+    <span class="badge">utility theory</span><span class="badge">dynamic programming</span>
+    <span class="badge search">lookup: “expected utility”, “Bellman backup”, “expectimax”</span>
+  </div>
+  <p>The cleanest way to see the <a href="glossary.html#pragmatic">pragmatic term</a> alone is <code>viz_demo</code>, where A is the identity. With perfect perception there is <em>nothing to learn</em>, so the epistemic term is identically zero and \(-G\) collapses to expected utility:</p>
+  $$ -G(\pi)\;=\;\underbrace{0}_{\text{nothing to learn}}\;+\;\mathbb E_{q(o\mid\pi)}[\ln\tilde P(o)],\qquad \mathbf C=[\,0,\ \underset{\text{center\_left}}{1},\ 0,\ 0\,] $$
+
+  <div class="worked" data-label="WORKED EXAMPLE — viz_demo plan tree, t=0 (agent at 'right', goal 'center_left')">
+    <p>Because only <span class="obs-w">center_left</span> carries preference (\(\ln\tilde P=1\)), a branch's score is just how surely and soon it observes center_left:</p>
+    <ul>
+      <li>Tree nodes that <em>reach and observe</em> center_left carry <code>neg_efe = 1.000</code> — the full C-value. (In the live tree these are the move_left branches; every other leaf sits at <code>0.000</code>.)</li>
+      <li>The <strong>root</strong> backs these up to <code>neg_efe = 0.626</code>: less than 1.0 because center_left isn't reached until t≈2, so the future payoff is averaged over the predicted path.</li>
+      <li>Root <code>q_pi = [move_left .559, move_right .441]</code>: move_left wins because, from "right", it heads toward the goal while move_right reflects off the wall and wastes a step.</li>
+    </ul>
+    <p style="margin-bottom:0">The resulting trajectory — <code>right → center_right → center_left → left → center_left → left</code> — shows the agent reaching the goal at t=2, then <em>oscillating</em>: with no <code>stay</code> action, every move leaves center_left, so it can only bounce back. The behavior is a direct readout of what <strong>C</strong> rewards and what <strong>B</strong> allows.</p>
+  </div>
+
+  <div class="addendum">
+    <p><span class="cmt">// with perfect sensing, EFE == expected reward; planning == shortest path to high C</span></p>
+    <p><code>neg_efe(branch) = Σ_t  C[ predicted_obs_t ]</code> &nbsp;<span class="cmt"># info-gain term is 0</span></p>
+    <p>This is ordinary expectimax/Bellman value iteration with <code>C</code> as the reward table. The root value is the discounted-by-averaging backup of the leaf rewards. Want it to settle on the goal instead of oscillating? Add a <code>stay</code> action whose <code>B</code> slice is the identity — then "remain on center_left" becomes reachable and scores top.</p>
+  </div>
+
+  <div class="note">Each number above is checkable: run the demos (<code>uv run python hidden_goal_demo.py</code>) and read the printed tables, or open the plan-tree figures. Next: <a href="data.html">Data</a> shows you exactly where these values live in the arrays the code returns.</div>
+</section>
+
+<footer>
+  part 02 of 03 · worked examples · numbers from live runs, gamma=10 · KaTeX CDN required for equations
+</footer>
+
+</div>
+</body>
+</html>
